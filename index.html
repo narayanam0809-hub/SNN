@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Device Service / Installation Form</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef1f5;font-family:Arial,Helvetica,sans-serif;color:#111}
+.app{max-width:1100px;margin:18px auto;background:#fff;padding:18px;border-radius:12px;box-shadow:0 3px 18px #0002}
+h1{margin:0 0 14px;text-align:center;font-size:22px}
+.branch{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.field label{display:block;font-size:12px;font-weight:700;margin-bottom:3px}
+input,select,button{font:inherit}
+input,select{width:100%;height:34px;border:1px solid #9aa3ad;border-radius:5px;padding:5px 7px;background:#fff}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{border:1px solid #555;padding:3px;text-align:center}
+th{background:#e9ecef;font-size:12px;height:32px}
+td{height:36px}
+.no{width:48px}
+.serial{width:32%}
+.request{width:30%}
+.device{width:25%}
+.inputwrap{display:flex;gap:3px;align-items:center}
+.inputwrap input{min-width:0}
+.cam{width:34px;height:32px;padding:0;border:1px solid #555;border-radius:4px;background:#fff;cursor:pointer;font-size:17px}
+.device select{height:32px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.actions button{border:0;border-radius:6px;padding:9px 14px;cursor:pointer;background:#222;color:#fff}
+.actions button.secondary{background:#5d6873}
+.actions button.danger{background:#a22}
+.status{font-size:12px;color:#555;margin-top:7px}
+#cameraModal{display:none;position:fixed;inset:0;background:#0009;z-index:99;align-items:center;justify-content:center}
+.modal{width:min(94vw,520px);background:#fff;border-radius:12px;padding:14px}
+#video{width:100%;background:#000;border-radius:8px;max-height:55vh}
+.modalBtns{display:flex;gap:8px;margin-top:10px}
+.modalBtns button{flex:1;padding:10px;border:0;border-radius:6px;background:#222;color:#fff}
+#ocrStatus{font-size:12px;margin-top:7px}
+.print-title{display:none}
+
+@media(max-width:700px){
+ .branch{grid-template-columns:1fr}
+ .app{margin:0;padding:10px;border-radius:0}
+ th{font-size:10px}.serial{width:34%}.request{width:31%}.device{width:25%}
+}
+
+@media print{
+ @page{size:A4 portrait;margin:10mm}
+ body{background:#fff}
+ .app{max-width:none;margin:0;padding:0;box-shadow:none;border-radius:0}
+ h1{font-size:16px;margin:0 0 5px}
+ .actions,.status,.cam{display:none!important}
+ .branch{gap:0;margin-bottom:6px}
+ .field{display:flex;border:1px solid #555;min-height:22px}
+ .field label{width:38%;padding:4px;border-right:1px solid #555;margin:0;font-size:9px}
+ .field input{height:21px;border:0;border-radius:0;padding:2px 4px;font-size:9px}
+ table{font-size:9px}
+ th{font-size:9px;height:23px;padding:2px}
+ td{height:25px;padding:1px}
+ td input,td select{height:22px;border:0;border-radius:0;padding:1px 2px;font-size:9px}
+ .print-title{display:block;text-align:center;font-weight:bold;font-size:12px;margin-bottom:5px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>DEVICE SERVICE / INSTALLATION DATA SHEET</h1>
+  <div class="print-title">DEVICE SERVICE / INSTALLATION DATA SHEET</div>
+
+  <div class="branch">
+    <div class="field"><label>Branch Name</label><input id="branchName" data-save placeholder=""></div>
+    <div class="field"><label>Branch Code</label><input id="branchCode" data-save placeholder=""></div>
+    <div class="field"><label>Branch Type</label><input id="branchType" data-save placeholder=""></div>
+    <div class="field"><label>Branch Address</label><input id="branchAddress" data-save placeholder=""></div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th class="no">No.</th>
+        <th class="serial">Serial Number — Manual / Camera</th>
+        <th class="request">Request ID — Manual / Camera</th>
+        <th class="device">Device Type</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <div class="actions">
+    <button onclick="window.print()">🖨 Print A4</button>
+    <button class="secondary" onclick="saveNow()">💾 Save</button>
+    <button class="secondary" onclick="clearBlankRows()">Clear Blank Rows</button>
+    <button class="danger" onclick="deleteAll()">Delete All Data</button>
+  </div>
+  <div class="status" id="status">Auto-save is ON. Data stays saved when moving between pages or reopening this file.</div>
+</div>
+
+<div id="cameraModal">
+  <div class="modal">
+    <h3 id="camTitle" style="margin:0 0 8px">Camera OCR</h3>
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas" style="display:none"></canvas>
+    <div id="ocrStatus">Camera starting…</div>
+    <div class="modalBtns">
+      <button onclick="captureOCR()">📷 Capture & Read</button>
+      <button onclick="closeCamera()">Close</button>
+    </div>
+  </div>
+</div>
+
+
+<script>
+const KEY='device_form_final_v1';
+const rowCount=30;
+let activeInput=null, stream=null;
+
+function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')}
+function makeRows(){
+ const tbody=document.getElementById('rows');
+ let out='';
+ for(let i=1;i<=rowCount;i++){
+   out+=`<tr>
+    <td>${i}</td>
+    <td><div class="inputwrap">
+      <input id="serial${i}" data-row="${i}" data-field="serial" autocomplete="off">
+      <button class="cam" type="button" title="Scan Serial Number" onclick="openCamera('serial${i}','Serial Number')">📷</button>
+    </div></td>
+    <td><div class="inputwrap">
+      <input id="request${i}" data-row="${i}" data-field="request" autocomplete="off">
+      <button class="cam" type="button" title="Scan Request ID" onclick="openCamera('request${i}','Request ID')">📷</button>
+    </div></td>
+    <td class="device"><select id="device${i}" data-row="${i}" data-field="device">
+      <option value=""></option>
+      <option>Laptop</option>
+      <option>Desktop</option>
+      <option>Printer</option>
+      <option>Scanner</option>
+    </select></td>
+   </tr>`;
+ }
+ tbody.innerHTML=out;
+ document.querySelectorAll('input[data-save], input[data-field], select[data-field]').forEach(el=>{
+   el.addEventListener('input',saveNow); el.addEventListener('change',saveNow);
+ });
+}
+function collect(){
+ const data={};
+ document.querySelectorAll('[data-save]').forEach(el=>data[el.id]=el.value);
+ for(let i=1;i<=rowCount;i++){
+   data['serial'+i]=document.getElementById('serial'+i).value;
+   data['request'+i]=document.getElementById('request'+i).value;
+   data['device'+i]=document.getElementById('device'+i).value;
+ }
+ return data;
+}
+function saveNow(){
+ localStorage.setItem(KEY,JSON.stringify(collect()));
+ const st=document.getElementById('status');
+ st.textContent='Saved automatically: '+new Date().toLocaleTimeString();
+}
+function loadData(){
+ const raw=localStorage.getItem(KEY); if(!raw)return;
+ try{
+   const d=JSON.parse(raw);
+   Object.keys(d).forEach(id=>{const el=document.getElementById(id);if(el)el.value=d[id]||''});
+ }catch(e){}
+}
+function deleteAll(){
+ if(confirm('Delete ALL saved data? This cannot be undone.')){
+   localStorage.removeItem(KEY);
+   document.querySelectorAll('input').forEach(x=>x.value='');
+   document.querySelectorAll('select').forEach(x=>x.value='');
+   document.getElementById('status').textContent='All data deleted.';
+ }
+}
+function clearBlankRows(){
+ for(let i=1;i<=rowCount;i++){
+   const s=document.getElementById('serial'+i),r=document.getElementById('request'+i),d=document.getElementById('device'+i);
+   if(!s.value.trim()&&!r.value.trim()&&!d.value){s.value='';r.value='';d.value='';}
+ }
+ saveNow();
+}
+async function openCamera(inputId,title){
+ activeInput=document.getElementById(inputId);
+ document.getElementById('camTitle').textContent='Camera OCR — '+title;
+ document.getElementById('cameraModal').style.display='flex';
+ document.getElementById('ocrStatus').textContent='Camera starting…';
+ try{
+   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+   document.getElementById('video').srcObject=stream;
+   document.getElementById('ocrStatus').textContent='Point camera at the required number, then tap Capture & Read.';
+ }catch(e){
+   document.getElementById('ocrStatus').textContent='Camera permission was not granted or camera is unavailable.';
+ }
+}
+function closeCamera(){
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+ document.getElementById('video').srcObject=null;
+ document.getElementById('cameraModal').style.display='none';
+ activeInput=null;
+}
+async function captureOCR(){
+ if(!activeInput)return;
+ const video=document.getElementById('video'),canvas=document.getElementById('canvas');
+ if(video.videoWidth===0){document.getElementById('ocrStatus').textContent='Camera frame not ready.';return}
+ canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+ canvas.getContext('2d').drawImage(video,0,0);
+ document.getElementById('ocrStatus').textContent='Reading…';
+ if(window.AndroidOCR){
+   const data=canvas.toDataURL('image/jpeg',0.90);
+   window.AndroidOCR.readText(data);
+ } else {
+   document.getElementById('ocrStatus').textContent='OCR bridge unavailable. Manual entry is available.';
+ }
+}
+function setOCRResult(text){
+ if(activeInput){
+   activeInput.value=(text||'').trim();
+   activeInput.dispatchEvent(new Event('input',{bubbles:true}));
+ }
+ document.getElementById('ocrStatus').textContent=text?'Read: '+text:'No readable text found. Try again.';
+}
+makeRows();
+loadData();
+window.addEventListener('beforeunload',saveNow);
+</script>
+</body>
+</html>
